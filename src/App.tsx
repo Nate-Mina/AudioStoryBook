@@ -140,6 +140,91 @@ function formatTimecode(sec: number): string {
   return `${m}:${rem < 10 ? "0" : ""}${rem}`;
 }
 
+const DARK_BASE_PALETTE = {
+  paper: "#121417",
+  card: "#1A1D22",
+  ink: "#EAE3D5",
+  muted: "#9B9386",
+  rule: "#2D323A",
+};
+
+const DARK_ACCENT_BY_LIGHT_HEX: Record<string, string> = {
+  "#3B5263": "#8FAFC2", // Nocturnal Slate (Her Altered Reality)
+  "#4A6B53": "#83A88D", // Regency Sage
+  "#9E6B2E": "#CFA162", // Baker Street Amber
+  "#9E332B": "#D2736A", // Wonderland Crimson
+  "#B38628": "#D4B161", // Astral Brass
+  "#B85733": "#DA8665", // Pastoral Terracotta
+};
+
+const DARK_ACCENT_BY_KEY: Record<string, string> = {
+  slate: "#8FAFC2",
+  regency: "#83A88D",
+  victorian: "#CFA162",
+  wonderland: "#D2736A",
+  chronos: "#D4B161",
+  americana: "#DA8665",
+};
+
+function toDarkPalette(pal?: StorybookPalette, key?: string): StorybookPalette {
+  const rawAccent = (pal?.accent || "").toUpperCase();
+  const mappedAccent =
+    (key && DARK_ACCENT_BY_KEY[key]) ||
+    DARK_ACCENT_BY_LIGHT_HEX[rawAccent] ||
+    "#8FAFC2";
+  return {
+    paper: DARK_BASE_PALETTE.paper,
+    card: DARK_BASE_PALETTE.card,
+    ink: DARK_BASE_PALETTE.ink,
+    muted: DARK_BASE_PALETTE.muted,
+    accent: mappedAccent,
+    rule: DARK_BASE_PALETTE.rule,
+    coverCloth: pal?.coverCloth || "#1F262E",
+    coverSpine: pal?.coverSpine || "#13181E",
+  };
+}
+
+function slugifyFilenamePart(value: string): string {
+  return (value || "storybook")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48) || "storybook";
+}
+
+function buildFolioWavFilename(book: Storybook, pageIdx: number, chapterNumber?: number): string {
+  const base = slugifyFilenamePart(book.title);
+  const chPart = chapterNumber ? `-ch${chapterNumber}` : "";
+  return `${base}${chPart}-folio${pageIdx + 1}.wav`;
+}
+
+function triggerAudioDownload(dataUri: string, filename: string): void {
+  const a = document.createElement("a");
+  let objectUrl: string | null = null;
+  const match = dataUri.match(/^data:([^;]+);base64,([\s\S]+)$/);
+  if (match) {
+    const mimeType = match[1] || "audio/wav";
+    const binary = atob(match[2]);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const blob = new Blob([bytes], { type: mimeType });
+    objectUrl = URL.createObjectURL(blob);
+    a.href = objectUrl;
+  } else {
+    a.href = dataUri;
+  }
+  a.download = filename;
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  if (objectUrl) {
+    setTimeout(() => URL.revokeObjectURL(objectUrl!), 1000);
+  }
+}
+
 export default function App() {
   // Primary folio view state:
   // "cover" = Open-Book Title & Commission Folio Spread (Home Page)
@@ -195,6 +280,7 @@ export default function App() {
   const [isPlayingAudio, setIsPlayingAudio] = useState<boolean>(false);
   const [isMusicEnabled, setIsMusicEnabled] = useState<boolean>(true);
   const [isSynthesizingAudio, setIsSynthesizingAudio] = useState<boolean>(false);
+  const [isDownloadingWav, setIsDownloadingWav] = useState<boolean>(false);
   const [isRegeneratingPlate, setIsRegeneratingPlate] = useState<boolean>(false);
   const [statusNote, setStatusNote] = useState<string | null>(null);
 
@@ -216,9 +302,9 @@ export default function App() {
   const activePalette: StorybookPalette =
     viewMode === "cover"
       ? coverRightTab === "commission"
-        ? EDITION_PALETTES[selectedPaletteKey]?.palette || HER_ALTERED_REALITY_STORYBOOK.palette!
-        : HER_ALTERED_REALITY_STORYBOOK.palette!
-      : storybook.palette || EDITION_PALETTES.regency.palette;
+        ? toDarkPalette(EDITION_PALETTES[selectedPaletteKey]?.palette, selectedPaletteKey)
+        : toDarkPalette(HER_ALTERED_REALITY_STORYBOOK.palette, "slate")
+      : toDarkPalette(storybook.palette || EDITION_PALETTES.regency.palette);
 
   const paletteCssVars = {
     "--folio-paper": activePalette.paper,
@@ -801,6 +887,18 @@ export default function App() {
             idx === currentPageIdx ? { ...p, audioDataUrl: wavDataUri } : p
           ),
         }));
+        setLibrary((prev) =>
+          prev.map((b) =>
+            b.id === storybook.id
+              ? {
+                  ...b,
+                  pages: b.pages.map((p, idx) =>
+                    idx === currentPageIdx ? { ...p, audioDataUrl: wavDataUri } : p
+                  ),
+                }
+              : b
+          )
+        );
       }
       const musicEl = getMusicAudioEl();
       if (musicEl) musicEl.pause();
@@ -823,6 +921,58 @@ export default function App() {
       setTimeout(() => setStatusNote(null), 4000);
     } finally {
       setIsSynthesizingAudio(false);
+    }
+  };
+
+  // Download the current folio's Gemini Flash TTS WAV (reusing cached audioDataUrl when available)
+  const handleDownloadFolioWav = async () => {
+    if (isDownloadingWav || !currentPage) return;
+    setIsDownloadingWav(true);
+    const filename = buildFolioWavFilename(
+      storybook,
+      currentPageIdx,
+      activeHarChapter?.chapterNumber
+    );
+    try {
+      const existing = currentPage.audioDataUrl;
+      if (!existing) {
+        setStatusNote("Synthesizing WAV for download…");
+      }
+      const wavDataUri =
+        existing ||
+        (await synthesizeStudioPageAudio(
+          dialogueLines,
+          currentPage.narrativeText,
+          storybook.characters?.[0]?.voiceName || narratorVoice
+        ));
+      if (!existing) {
+        setStorybook((prev) => ({
+          ...prev,
+          pages: prev.pages.map((p, idx) =>
+            idx === currentPageIdx ? { ...p, audioDataUrl: wavDataUri } : p
+          ),
+        }));
+        setLibrary((prev) =>
+          prev.map((b) =>
+            b.id === storybook.id
+              ? {
+                  ...b,
+                  pages: b.pages.map((p, idx) =>
+                    idx === currentPageIdx ? { ...p, audioDataUrl: wavDataUri } : p
+                  ),
+                }
+              : b
+          )
+        );
+      }
+      triggerAudioDownload(wavDataUri, filename);
+      setStatusNote(`Downloaded ${filename}`);
+      setTimeout(() => setStatusNote(null), 4500);
+    } catch (err: any) {
+      setStatusNote(err?.message || "Could not generate TTS WAV — configure GEMINI_API_KEY");
+      setTimeout(() => setStatusNote(null), 5500);
+    } finally {
+      setIsDownloadingWav(false);
     }
   };
 
@@ -1029,7 +1179,7 @@ export default function App() {
                       <img
                         src={HER_ALTERED_REALITY_STORYBOOK.coverImageUrl}
                         alt="Her Altered Reality — Plate I: The Narrow Hallway"
-                        style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                        className="folio-artwork-img"
                       />
                     </div>
                     <div
@@ -1565,13 +1715,13 @@ export default function App() {
                   <div className="austen-turn-block state-active">
                     <div
                       className="austen-turn-rubric"
-                      style={{ color: "#9E332B" }}
+                      style={{ color: "#E07A70" }}
                     >
                       SANDBOX NOTICE
                     </div>
                     <p
                       className="austen-turn-text"
-                      style={{ color: "#9E332B", fontStyle: "italic" }}
+                      style={{ color: "#E07A70", fontStyle: "italic" }}
                     >
                       {agentError}
                     </p>
@@ -1715,12 +1865,7 @@ export default function App() {
                         "https://www.gstatic.com/aistudio/starter-apps/audio-storybooks/illustrations/01_pride_and_prejudice_char_sheet.jpg"
                       }
                       alt={`${storybook.title} Character Reference Sheet`}
-                      style={{
-                        width: "100%",
-                        height: "100%",
-                        objectFit: "cover",
-                        display: "block",
-                      }}
+                      className="folio-artwork-img"
                     />
                   </div>
                 </div>
@@ -2012,10 +2157,20 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleSynthesizeFolioWav}
-                disabled={isSynthesizingAudio}
+                disabled={isSynthesizingAudio || isDownloadingWav}
                 className="austen-margin-link"
               >
                 {isSynthesizingAudio ? "SYNTHESIZING…" : currentPage?.audioDataUrl ? "PLAY TTS WAV" : "LIVE TTS WAV"}
+              </button>
+              <span>·</span>
+              <button
+                type="button"
+                onClick={handleDownloadFolioWav}
+                disabled={isDownloadingWav || isSynthesizingAudio}
+                className={`austen-margin-link ${currentPage?.audioDataUrl ? "is-active" : ""}`}
+                title="Synthesize (if needed) and download this folio's TTS audio as a .wav file"
+              >
+                {isDownloadingWav ? "PREPARING WAV…" : "DOWNLOAD WAV"}
               </button>
               <span>·</span>
               <button
@@ -2143,7 +2298,7 @@ export default function App() {
           style={{
             position: "fixed",
             inset: 0,
-            backgroundColor: "rgba(26, 29, 33, 0.35)",
+            backgroundColor: "rgba(0, 0, 0, 0.65)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -2252,7 +2407,7 @@ export default function App() {
           style={{
             position: "fixed",
             inset: 0,
-            backgroundColor: "rgba(30, 27, 24, 0.35)",
+            backgroundColor: "rgba(0, 0, 0, 0.65)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -2375,12 +2530,7 @@ export default function App() {
                       "https://www.gstatic.com/aistudio/starter-apps/audio-storybooks/illustrations/01_pride_and_prejudice_char_sheet.jpg"
                     }
                     alt={`${storybook.title} Character Reference Sheet`}
-                    style={{
-                      width: "100%",
-                      height: "100%",
-                      objectFit: "cover",
-                      display: "block",
-                    }}
+                    className="folio-artwork-img"
                   />
                 </div>
               </div>
@@ -2425,7 +2575,7 @@ export default function App() {
           style={{
             position: "fixed",
             inset: 0,
-            backgroundColor: "rgba(30, 27, 24, 0.35)",
+            backgroundColor: "rgba(0, 0, 0, 0.65)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",

@@ -39,3 +39,28 @@ npm start
 For multi-instance Cloud Run deployments, store `FILE_TOKEN_SECRET` in Secret
 Manager or as a shared service-level environment variable so all instances can
 decrypt and verify opaque tokens across requests.
+
+## Deploying on Netlify (via GitHub Import)
+
+1. Push this repository to GitHub.
+2. In Netlify, choose **Add new site → Import an existing project** and select
+   your GitHub repository.
+3. Netlify reads `netlify.toml` automatically:
+   - **Build command:** `npm run build`
+   - **Publish directory:** `dist`
+   - **Functions directory:** `netlify/functions` (bundles `/api/*` via
+     `serverless-http` with `agent/**` included)
+   - **Redirects:** proxies `/api/*` to `/.netlify/functions/api/:splat` and
+     serves `/index.html` for all other routes.
+4. Add environment variables under **Site configuration → Environment variables**:
+   - `GEMINI_API_KEY` — required for server-side TTS playback, `.wav` downloads,
+     folio generation, and image engraving.
+   - `FILE_TOKEN_SECRET` — random string of 16+ characters (e.g.
+     `openssl rand -hex 32`), required for Managed Agent sandbox runs and
+     environment file routes.
+5. Note: *Her Altered Reality*, all bundled classic editions, chapter
+   navigation, dark mode, browser narration, and single-folio TTS `.wav`
+   playback/downloads work directly on Netlify. Long-running Managed Agent SSE
+   commissions can exceed standard serverless function timeouts, so Cloud Run or
+   Node self-hosting is recommended for full multi-stage agent runs.
+

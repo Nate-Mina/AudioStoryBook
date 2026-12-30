@@ -714,16 +714,27 @@ export async function synthesizeStudioPageAudio(
     ? Array.from(uniqueSpeakers.entries()).map(([speaker, voiceName]) => ({ speaker, voiceName }))
     : [{ speaker: (lines[0]?.speaker || "Narrator").trim() || "Narrator", voiceName: lines[0]?.voiceName || defaultVoice }];
 
-  const turns = lines.slice(0, 24).map((l) => {
-    const text = String(l.ttsText || l.text || "").trim();
+  const turns: Array<{ text: string; speaker?: string; style?: string }> = [];
+  let totalChars = 0;
+  for (const l of lines.slice(0, 24)) {
+    const rawText = String(l.ttsText || l.text || "").trim().slice(0, 1200);
+    if (!rawText) continue;
+    const remaining = 6000 - totalChars;
+    if (remaining <= 0) break;
+    const text = rawText.length > remaining ? rawText.slice(0, remaining).trim() : rawText;
+    if (!text) break;
+    totalChars += text.length;
     const style = l.stylePrompt?.trim();
     const speaker = (l.speaker || "Narrator").trim() || "Narrator";
-    return {
+    turns.push({
       text,
       ...(isMultiSpeaker ? { speaker } : {}),
       ...(style ? { style } : {}),
-    };
-  });
+    });
+  }
+  if (turns.length === 0) {
+    throw new Error("No valid text provided for studio TTS synthesis");
+  }
 
   const data = await postStorybookApi<{ audioData?: string; mimeType?: string }>("/api/storybook/tts", {
     speakers,

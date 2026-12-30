@@ -2,12 +2,13 @@
 @import "tailwindcss";
 
 :root {
-  --folio-paper: #F6F2EA;
-  --folio-card: #EFE9DC;
-  --folio-ink: #1E1B18;
-  --folio-muted: #7A7267;
-  --folio-accent: #4A6B53;
-  --folio-rule: #D5CBB8;
+  color-scheme: dark;
+  --folio-paper: #121417;
+  --folio-card: #1A1D22;
+  --folio-ink: #EAE3D5;
+  --folio-muted: #9B9386;
+  --folio-accent: #8FAFC2;
+  --folio-rule: #2D323A;
 
   --font-cinzel: 'Cinzel', Georgia, serif;
   --font-cormorant: 'Cormorant Garamond', Georgia, serif;
@@ -69,15 +70,16 @@ body,
   grid-template-columns: 52.917% 47.083%;
   position: relative;
   background-color: var(--folio-paper);
-  /* Subtle center spine fold shadow along 52.917% */
+  /* Subtle center spine fold shadow along 52.917% for dark archival spreads */
   background-image: linear-gradient(
     90deg,
     transparent 0%,
-    transparent 51.4%,
-    rgba(30, 27, 24, 0.022) 52.5%,
-    rgba(30, 27, 24, 0.052) 52.917%,
-    rgba(30, 27, 24, 0.020) 53.3%,
-    transparent 54.4%,
+    transparent 51.2%,
+    rgba(0, 0, 0, 0.16) 52.5%,
+    rgba(0, 0, 0, 0.34) 52.917%,
+    rgba(234, 227, 213, 0.03) 53.15%,
+    rgba(0, 0, 0, 0.12) 53.6%,
+    transparent 54.6%,
     transparent 100%
   );
 }
@@ -176,11 +178,13 @@ body,
   cursor: pointer;
 }
 
-.austen-plate-stage img {
+.austen-plate-stage img,
+.folio-artwork-img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
+  filter: brightness(0.9) contrast(1.04) sepia(0.06);
 }
 
 .austen-plate-caption-row {
@@ -246,6 +250,37 @@ body,
   font-size: clamp(19px, 1.28vw, 24px);
   overflow-y: auto;
   max-height: calc(100vh - 235px);
+  scrollbar-width: thin;
+  scrollbar-color: var(--folio-rule) transparent;
+}
+
+.austen-folio-body::-webkit-scrollbar,
+.folio-modal-sheet::-webkit-scrollbar,
+.folio-modal-card::-webkit-scrollbar,
+pre::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.austen-folio-body::-webkit-scrollbar-track,
+.folio-modal-sheet::-webkit-scrollbar-track,
+.folio-modal-card::-webkit-scrollbar-track,
+pre::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.austen-folio-body::-webkit-scrollbar-thumb,
+.folio-modal-sheet::-webkit-scrollbar-thumb,
+.folio-modal-card::-webkit-scrollbar-thumb,
+pre::-webkit-scrollbar-thumb {
+  background-color: var(--folio-rule);
+}
+
+.austen-folio-body::-webkit-scrollbar-thumb:hover,
+.folio-modal-sheet::-webkit-scrollbar-thumb:hover,
+.folio-modal-card::-webkit-scrollbar-thumb:hover,
+pre::-webkit-scrollbar-thumb:hover {
+  background-color: var(--folio-muted);
 }
 
 .austen-folio-body::before {
@@ -488,6 +523,11 @@ body,
   border-bottom-color: var(--folio-accent);
 }
 
+.folio-inline-select option {
+  background-color: var(--folio-card);
+  color: var(--folio-ink);
+}
+
 /* Minimal Cinzel Inscription CTA Link (no button box, no fill) */
 .folio-commission-link {
   background: transparent;
@@ -527,7 +567,7 @@ body,
   letter-spacing: 0.125em;
   text-transform: uppercase;
   color: var(--folio-muted);
-  opacity: 0.48;
+  opacity: 0.78;
   transition: opacity 0.22s ease;
   flex-wrap: wrap;
   gap: 12px;
